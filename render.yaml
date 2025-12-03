@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: stopwatch
+    env: python
+    buildCommand: "pip install -r requirements.txt"
+    startCommand: "gunicorn stopwatch_app:app"
