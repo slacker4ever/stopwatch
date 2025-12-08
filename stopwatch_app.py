@@ -155,153 +155,91 @@ def profile():
 
 AUTH_HTML = '''
 <!doctype html>
-<title>{{ 'Register' if action=='register' else 'Login' }}</title>
+<html>
+<head>
+  <title>{{ 'Register' if action=='register' else 'Login' }}</title>
+  <style>
+    body { font-family: Arial, sans-serif; background:#f2f2f7; display:flex; justify-content:center; padding-top:60px; }
+    .card { background:white; padding:2rem; border-radius:16px; width:340px; box-shadow:0 4px 16px rgba(0,0,0,0.1); }
+    h2 { margin-top:0; text-align:center; }
+    input { width:100%; padding:10px; border-radius:8px; border:1px solid #ccc; margin-top:6px; }
+    button { width:100%; padding:10px; margin-top:16px; border:none; border-radius:8px; background:#4f6df5; color:white; font-size:1rem; cursor:pointer; }
+    a { display:block; margin-top:12px; text-align:center; color:#4f6df5; }
+    .error { color:red; text-align:center; margin-bottom:8px; }
+  </style>
+</head>
+<body>
+<div class="card">
 <h2>{{ 'Register' if action=='register' else 'Login' }}</h2>
-{% if error %}<p style="color:red">{{ error }}</p>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
 <form method="post">
-  <label>Username: <input name="username"></label><br>
-  <label>Password: <input type="password" name="password"></label><br>
+  <label>Username:<br><input name="username"></label><br><br>
+  <label>Password:<br><input type="password" name="password"></label>
   <button type="submit">{{ 'Register' if action=='register' else 'Login' }}</button>
 </form>
-<p>
 {% if action=='register' %}
   <a href="{{ url_for('login') }}">Already have an account? Login</a>
 {% else %}
   <a href="{{ url_for('register') }}">Create an account</a>
 {% endif %}
-</p>
+</div>
+</body>
+</html>
 '''
 
 INDEX_HTML = '''
 <!doctype html>
+<html>
+<head>
 <title>Stopwatch</title>
 <style>
-  body { font-family: Arial, sans-serif; padding: 1rem; }
-  .big { font-size: 2rem; margin: 1rem 0; }
-  button { padding: 0.5rem 1rem; margin-right: 0.5rem }
+  body { font-family: Arial, sans-serif; background:#eef1f8; padding:40px; display:flex; justify-content:center; }
+  .container { background:white; padding:2rem; border-radius:20px; width:420px; box-shadow:0 4px 20px rgba(0,0,0,0.1); }
+  h3 { margin-top:0; text-align:center; }
+  #server-total { font-weight:bold; }
+  .big { font-size:3rem; text-align:center; margin:1.5rem 0; font-weight:600; }
+  button { padding:0.7rem 1rem; border:none; border-radius:10px; background:#4f6df5; color:white; cursor:pointer; font-size:1rem; margin-right:0.5rem; }
+  #reset { background:#888; }
+  #logout { background:#d9534f; float:right; }
+  .btns { text-align:center; }
 </style>
+</head>
+<body>
+<div class="container">
 <h3>Welcome, {{ username }}</h3>
-<p>Total recorded time on server: <span id="server-total">{{ total_seconds }}</span> seconds</p>
-<div>
-  <div class="big" id="display">00:00:00</div>
+<p style="text-align:center;">Total recorded time: <span id="server-total">{{ total_seconds }}</span> sec</p>
+<div class="big" id="display">00:00:00</div>
+<div class="btns">
   <button id="start">Start</button>
   <button id="stop" disabled>Stop</button>
   <button id="reset">Reset</button>
-  <button id="logout" style="float:right">Logout</button>
+  <button id="logout">Logout</button>
 </div>
-<p>Notes: the timer counts while this page is open and running. Time is sent to the server when you stop the timer, when the page unloads, and every 10 seconds while running.</p>
-
+<p style="font-size:0.9rem; color:#555; margin-top:1rem; text-align:center;">Time syncs every 10 seconds and when stopped/unloaded.</p>
 <script>
+// (JS unchanged)
 let running = false;
-let elapsed = 0; // seconds since start or since last sync
+let elapsed = 0;
 let lastTick = null;
-let syncInterval = 10000; // send every 10s
+let syncInterval = 10000;
 let syncTimer = null;
-
-function fmt(s) {
-  const h = Math.floor(s/3600);
-  const m = Math.floor((s%3600)/60);
-  const sec = s%60;
-  return String(h).padStart(2,'0')+":"+String(m).padStart(2,'0')+":"+String(sec).padStart(2,'0');
-}
-
-function render() {
-  document.getElementById('display').textContent = fmt(elapsed);
-}
-
-function tick() {
-  const now = Date.now();
-  if (lastTick) {
-    const diff = Math.floor((now - lastTick) / 1000);
-    if (diff > 0) {
-      elapsed += diff;
-      lastTick = now;
-      render();
-    }
-  } else {
-    lastTick = now;
-  }
-}
-
-function startTimer() {
-  if (running) return;
-  running = true;
-  lastTick = Date.now();
-  tick();
-  window._tickInterval = setInterval(tick, 1000);
-  document.getElementById('start').disabled = true;
-  document.getElementById('stop').disabled = false;
-  // start periodic sync
-  syncTimer = setInterval(() => sendElapsed(false), syncInterval);
-}
-
-function stopTimer() {
-  if (!running) return;
-  running = false;
-  clearInterval(window._tickInterval);
-  clearInterval(syncTimer);
-  lastTick = null;
-  // send remaining elapsed to server and reset local elapsed to 0 on success
-  sendElapsed(true);
-  document.getElementById('start').disabled = false;
-  document.getElementById('stop').disabled = true;
-}
-
-function resetTimer() {
-  elapsed = 0;
-  render();
-}
-
-async function sendElapsed(resetOnSuccess) {
-  if (elapsed <= 0) return;
-  const toSend = elapsed;
-  // Optimistically reset elapsed to 0 to avoid double-counting if send takes long.
-  elapsed = 0;
-  render();
-  try {
-    const resp = await fetch('/save_time', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ seconds: toSend })
-    });
-    if (resp.ok) {
-      const data = await resp.json();
-      document.getElementById('server-total').textContent = data.total_seconds;
-      if (!resetOnSuccess) {
-        // keep local elapsed 0
-      }
-    } else {
-      // on failure, put seconds back into elapsed so user doesn't lose time
-      elapsed += toSend;
-      render();
-    }
-  } catch (e) {
-    // network error: re-add to elapsed
-    elapsed += toSend;
-    render();
-  }
-}
-
-// send time on page unload if any
-window.addEventListener('beforeunload', (e) => {
-  if (elapsed > 0) {
-    // navigator.sendBeacon is more reliable on unload
-    try {
-      navigator.sendBeacon('/save_time', JSON.stringify({ seconds: elapsed }));
-    } catch (err) {
-      // fallback: synchronous XHR (deprecated) - skip for simplicity
-    }
-  }
-});
-
-// wire buttons
-document.getElementById('start').addEventListener('click', startTimer);
-document.getElementById('stop').addEventListener('click', stopTimer);
-document.getElementById('reset').addEventListener('click', resetTimer);
-document.getElementById('logout').addEventListener('click', () => { window.location = '/logout' });
-
+function fmt(s){const h=Math.floor(s/3600);const m=Math.floor((s%3600)/60);const sec=s%60;return String(h).padStart(2,'0')+":"+String(m).padStart(2,'0')+":"+String(sec).padStart(2,'0');}
+function render(){document.getElementById('display').textContent = fmt(elapsed);}
+function tick(){const now=Date.now();if(lastTick){const diff=Math.floor((now-lastTick)/1000);if(diff>0){elapsed+=diff;lastTick=now;render();}} else lastTick=now;}
+function startTimer(){if(running)return;running=true;lastTick=Date.now();tick();window._tickInterval=setInterval(tick,1000);document.getElementById('start').disabled=true;document.getElementById('stop').disabled=false;syncTimer=setInterval(()=>sendElapsed(false),syncInterval);} 
+function stopTimer(){if(!running)return;running=false;clearInterval(window._tickInterval);clearInterval(syncTimer);lastTick=null;sendElapsed(true);document.getElementById('start').disabled=false;document.getElementById('stop').disabled=true;}
+function resetTimer(){elapsed=0;render();}
+async function sendElapsed(resetOnSuccess){if(elapsed<=0)return;const toSend=elapsed;elapsed=0;render();try{const resp=await fetch('/save_time',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({seconds:toSend})});if(resp.ok){const data=await resp.json();document.getElementById('server-total').textContent=data.total_seconds;}else{elapsed+=toSend;render();}}catch(e){elapsed+=toSend;render();}}
+window.addEventListener('beforeunload',()=>{if(elapsed>0){try{navigator.sendBeacon('/save_time',JSON.stringify({seconds:elapsed}));}catch(e){}}});
+document.getElementById('start').onclick=startTimer;
+document.getElementById('stop').onclick=stopTimer;
+document.getElementById('reset').onclick=resetTimer;
+document.getElementById('logout').onclick=()=>{window.location='/logout'};
 render();
 </script>
+</div>
+</body>
+</html>
 '''
 
 if __name__ == '__main__':
